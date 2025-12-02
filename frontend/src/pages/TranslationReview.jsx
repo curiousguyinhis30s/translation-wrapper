@@ -1,16 +1,19 @@
-import { useState } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Check, X, Edit2, AlertCircle, ArrowLeft, CheckCircle2, XCircle, Square, CheckSquare } from 'lucide-react';
+import { Check, X, Edit2, AlertCircle, ArrowLeft, CheckCircle2, XCircle, Square, CheckSquare, Search, Filter } from 'lucide-react';
 import { translationAPI, projectAPI } from '../services/api';
 import { useProjectRealtime } from '../hooks/useRealtime';
+import { useBulkOperationsShortcuts } from '../hooks/useKeyboardShortcuts';
 import toast from 'react-hot-toast';
 
 export default function TranslationReview() {
   const { projectId } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const searchInputRef = useRef(null);
   const [filterStatus, setFilterStatus] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [editedContent, setEditedContent] = useState({});
   const [selectedIds, setSelectedIds] = useState(new Set());
@@ -97,6 +100,20 @@ export default function TranslationReview() {
     }
   });
 
+  // Filter translations based on search - MUST be before functions that use it
+  const filteredTranslations = useMemo(() => {
+    if (!translations) return [];
+    return translations.filter(item => {
+      const matchesSearch = searchQuery === '' ||
+        item.content_en?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        item.content_bm?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        item.content_zh?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        item.page?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        item.section?.toLowerCase().includes(searchQuery.toLowerCase());
+      return matchesSearch;
+    });
+  }, [translations, searchQuery]);
+
   const toggleSelection = (id) => {
     const newSelected = new Set(selectedIds);
     if (newSelected.has(id)) {
@@ -108,10 +125,10 @@ export default function TranslationReview() {
   };
 
   const toggleSelectAll = () => {
-    if (translations && selectedIds.size === translations.length) {
+    if (filteredTranslations.length > 0 && selectedIds.size === filteredTranslations.length) {
       setSelectedIds(new Set());
-    } else if (translations) {
-      setSelectedIds(new Set(translations.map(t => t.id)));
+    } else {
+      setSelectedIds(new Set(filteredTranslations.map(t => t.id)));
     }
   };
 
@@ -130,6 +147,14 @@ export default function TranslationReview() {
     }
     bulkRejectMutation.mutate(Array.from(selectedIds));
   };
+
+  // Keyboard shortcuts for bulk operations
+  useBulkOperationsShortcuts({
+    onSelectAll: toggleSelectAll,
+    onApproveSelected: handleBulkApprove,
+    onRejectSelected: handleBulkReject,
+    onDeselectAll: () => setSelectedIds(new Set()),
+  });
 
   const handleEdit = (item) => {
     setEditingId(item.id);
@@ -164,8 +189,29 @@ export default function TranslationReview() {
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="card">
+      {/* Search and Filters */}
+      <div className="card space-y-4">
+        {/* Search Bar */}
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <input
+            ref={searchInputRef}
+            type="text"
+            placeholder="Search translations by content, page, or section..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="input pl-10 w-full"
+          />
+          {searchQuery && (
+            <button
+              onClick={() => setSearchQuery('')}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
         <div className="flex items-center justify-between flex-wrap gap-4">
           <div className="flex items-center space-x-4">
             <span className="text-sm font-medium text-gray-700">Filter:</span>
@@ -184,6 +230,10 @@ export default function TranslationReview() {
                 </button>
               ))}
             </div>
+            {/* Show count */}
+            <span className="text-sm text-gray-500">
+              {filteredTranslations.length} of {translations?.length || 0} items
+            </span>
           </div>
 
           {/* Bulk Actions */}
@@ -192,7 +242,7 @@ export default function TranslationReview() {
               onClick={toggleSelectAll}
               className="btn btn-secondary text-sm flex items-center gap-2"
             >
-              {translations && selectedIds.size === translations.length ? (
+              {filteredTranslations.length > 0 && selectedIds.size === filteredTranslations.length ? (
                 <CheckSquare className="w-4 h-4" />
               ) : (
                 <Square className="w-4 h-4" />
@@ -225,8 +275,8 @@ export default function TranslationReview() {
 
       {/* Translation Items */}
       <div className="space-y-4">
-        {translations && translations.length > 0 ? (
-          translations.map((item) => (
+        {filteredTranslations.length > 0 ? (
+          filteredTranslations.map((item) => (
             <div key={item.id} className={`card ${selectedIds.has(item.id) ? 'ring-2 ring-primary-500 bg-primary-50/30' : ''}`}>
               {/* Item Header */}
               <div className="flex items-center justify-between mb-4 pb-4 border-b">

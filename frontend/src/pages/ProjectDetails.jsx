@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Upload, FileText, Image, Play, Eye, FileDown, ArrowLeft, Sparkles, X, CheckCircle2, Clock, AlertCircle } from 'lucide-react';
+import { Upload, FileText, Image, Play, Eye, FileDown, ArrowLeft, Sparkles, X, CheckCircle2, Clock, AlertCircle, Search, Filter, RefreshCw } from 'lucide-react';
 import { projectAPI, translationAPI, uploadAPI } from '../services/api';
+import { useProjectRealtime } from '../hooks/useRealtime';
 import toast from 'react-hot-toast';
 import { useDropzone } from 'react-dropzone';
 
@@ -11,12 +12,18 @@ export default function ProjectDetails() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [showAddText, setShowAddText] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterPage, setFilterPage] = useState('all');
+  const [filterStatus, setFilterStatus] = useState('all');
   const [newText, setNewText] = useState({
     page: '',
     section: '',
     elementType: 'heading',
     content: ''
   });
+
+  // Enable real-time updates
+  useProjectRealtime(projectId);
 
   const { data: project } = useQuery({
     queryKey: ['project', projectId],
@@ -138,8 +145,28 @@ export default function ProjectDetails() {
     );
   }
 
-  const progressPercent = stats?.totalItems > 0
-    ? Math.round((stats.approvedItems / stats.totalItems) * 100)
+  // Get unique pages for filter dropdown
+  const uniquePages = useMemo(() => {
+    if (!translations) return [];
+    return [...new Set(translations.map(t => t.page))];
+  }, [translations]);
+
+  // Filter translations based on search and filters
+  const filteredTranslations = useMemo(() => {
+    if (!translations) return [];
+    return translations.filter(item => {
+      const matchesSearch = searchQuery === '' ||
+        item.content_en?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        item.page?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        item.section?.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesPage = filterPage === 'all' || item.page === filterPage;
+      const matchesStatus = filterStatus === 'all' || item.status === filterStatus;
+      return matchesSearch && matchesPage && matchesStatus;
+    });
+  }, [translations, searchQuery, filterPage, filterStatus]);
+
+  const progressPercent = stats?.total_items > 0
+    ? Math.round((stats.approved_items / stats.total_items) * 100)
     : 0;
 
   return (
@@ -184,7 +211,7 @@ export default function ProjectDetails() {
               <FileText className="w-6 h-6 text-yes-navy" />
             </div>
             <div>
-              <div className="text-2xl font-bold text-yes-navy">{stats?.totalItems || 0}</div>
+              <div className="text-2xl font-bold text-yes-navy">{stats?.total_items || 0}</div>
               <div className="text-sm text-gray-500">Total Items</div>
             </div>
           </div>
@@ -195,7 +222,7 @@ export default function ProjectDetails() {
               <CheckCircle2 className="w-6 h-6 text-emerald-500" />
             </div>
             <div>
-              <div className="text-2xl font-bold text-emerald-500">{stats?.approvedItems || 0}</div>
+              <div className="text-2xl font-bold text-emerald-500">{stats?.approved_items || 0}</div>
               <div className="text-sm text-gray-500">Approved</div>
             </div>
           </div>
@@ -206,7 +233,7 @@ export default function ProjectDetails() {
               <Clock className="w-6 h-6 text-amber-500" />
             </div>
             <div>
-              <div className="text-2xl font-bold text-amber-500">{stats?.pendingItems || 0}</div>
+              <div className="text-2xl font-bold text-amber-500">{stats?.pending_items || 0}</div>
               <div className="text-sm text-gray-500">Pending</div>
             </div>
           </div>
@@ -409,14 +436,65 @@ export default function ProjectDetails() {
             </div>
             <div>
               <h2 className="text-lg font-bold text-yes-navy">Content Items</h2>
-              <p className="text-sm text-gray-500">{translations?.length || 0} items in this project</p>
+              <p className="text-sm text-gray-500">
+                {filteredTranslations.length} of {translations?.length || 0} items
+              </p>
             </div>
           </div>
         </div>
 
-        {translations && translations.length > 0 ? (
+        {/* Search and Filter Bar */}
+        <div className="flex flex-col md:flex-row gap-3 mb-6 p-4 bg-gray-50 rounded-xl">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <input
+              type="text"
+              placeholder="Search content, page, or section..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="input pl-10 w-full"
+            />
+          </div>
+          <div className="flex gap-2">
+            <select
+              value={filterPage}
+              onChange={(e) => setFilterPage(e.target.value)}
+              className="input min-w-[140px]"
+            >
+              <option value="all">All Pages</option>
+              {uniquePages.map(page => (
+                <option key={page} value={page}>{page}</option>
+              ))}
+            </select>
+            <select
+              value={filterStatus}
+              onChange={(e) => setFilterStatus(e.target.value)}
+              className="input min-w-[120px]"
+            >
+              <option value="all">All Status</option>
+              <option value="pending">Pending</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+            </select>
+            {(searchQuery || filterPage !== 'all' || filterStatus !== 'all') && (
+              <button
+                onClick={() => {
+                  setSearchQuery('');
+                  setFilterPage('all');
+                  setFilterStatus('all');
+                }}
+                className="btn btn-secondary px-3"
+                title="Clear filters"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {filteredTranslations.length > 0 ? (
           <div className="space-y-3">
-            {translations.map((item, index) => (
+            {filteredTranslations.map((item, index) => (
               <div
                 key={item.id}
                 className="list-item group animate-fade-in"

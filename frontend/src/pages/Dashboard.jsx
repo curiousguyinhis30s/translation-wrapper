@@ -1,18 +1,39 @@
-import { useState } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Plus, FolderOpen, Calendar, User, TrendingUp, Sparkles, X, ArrowRight, Languages } from 'lucide-react';
+import { Plus, FolderOpen, Calendar, User, TrendingUp, Sparkles, X, ArrowRight, Languages, Search, Filter, BarChart3, Trash2, Keyboard } from 'lucide-react';
 import { projectAPI } from '../services/api';
+import { useProjectsRealtime } from '../hooks/useRealtime';
+import { useCommonShortcuts } from '../hooks/useKeyboardShortcuts';
 import toast from 'react-hot-toast';
 
 export default function Dashboard() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const searchInputRef = useRef(null);
   const [isCreating, setIsCreating] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterStatus, setFilterStatus] = useState('all');
+  const [sortBy, setSortBy] = useState('created_at');
   const [newProject, setNewProject] = useState({
     name: '',
     description: '',
     createdBy: 'Marketing Team'
+  });
+
+  // Enable real-time updates
+  useProjectsRealtime();
+
+  // Keyboard shortcuts
+  useCommonShortcuts({
+    onNewProject: () => setIsCreating(true),
+    onSearch: () => searchInputRef.current?.focus(),
+    onEscape: () => {
+      setIsCreating(false);
+      setShowShortcuts(false);
+    },
+    onHelp: () => setShowShortcuts(true),
   });
 
   const { data: projects, isLoading } = useQuery({
@@ -56,6 +77,54 @@ export default function Dashboard() {
       toast.error(error.message || 'Failed to delete project');
     }
   });
+
+  // Calculate overall stats
+  const overallStats = useMemo(() => {
+    if (!projects || projects.length === 0) {
+      return { total: 0, approved: 0, pending: 0, projects: 0 };
+    }
+    return projects.reduce((acc, p) => ({
+      total: acc.total + (p.total_items || 0),
+      approved: acc.approved + (p.approved_items || 0),
+      pending: acc.pending + (p.pending_items || 0),
+      projects: acc.projects + 1
+    }), { total: 0, approved: 0, pending: 0, projects: 0 });
+  }, [projects]);
+
+  // Filter and sort projects
+  const filteredProjects = useMemo(() => {
+    if (!projects) return [];
+
+    let filtered = projects.filter(project => {
+      const matchesSearch = searchQuery === '' ||
+        project.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        project.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        project.created_by?.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesStatus = filterStatus === 'all' || project.status === filterStatus;
+      return matchesSearch && matchesStatus;
+    });
+
+    // Sort
+    filtered.sort((a, b) => {
+      if (sortBy === 'created_at') return new Date(b.created_at) - new Date(a.created_at);
+      if (sortBy === 'name') return a.name.localeCompare(b.name);
+      if (sortBy === 'progress') {
+        const progressA = a.total_items > 0 ? (a.approved_items / a.total_items) : 0;
+        const progressB = b.total_items > 0 ? (b.approved_items / b.total_items) : 0;
+        return progressB - progressA;
+      }
+      return 0;
+    });
+
+    return filtered;
+  }, [projects, searchQuery, filterStatus, sortBy]);
+
+  const handleDeleteProject = (e, projectId) => {
+    e.stopPropagation();
+    if (window.confirm('Are you sure you want to delete this project? This action cannot be undone.')) {
+      deleteMutation.mutate(projectId);
+    }
+  };
 
   if (isLoading) {
     return (
@@ -107,6 +176,185 @@ export default function Dashboard() {
           </button>
         </div>
       </div>
+
+      {/* Overall Stats */}
+      {projects && projects.length > 0 && (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="card bg-gradient-to-br from-yes-navy/5 to-transparent">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 bg-yes-navy/10 rounded-xl flex items-center justify-center">
+                <FolderOpen className="w-5 h-5 text-yes-navy" />
+              </div>
+              <div>
+                <div className="text-2xl font-bold text-yes-navy">{overallStats.projects}</div>
+                <div className="text-xs text-gray-500">Projects</div>
+              </div>
+            </div>
+          </div>
+          <div className="card bg-gradient-to-br from-gray-50 to-transparent">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 bg-gray-100 rounded-xl flex items-center justify-center">
+                <BarChart3 className="w-5 h-5 text-gray-600" />
+              </div>
+              <div>
+                <div className="text-2xl font-bold text-gray-700">{overallStats.total}</div>
+                <div className="text-xs text-gray-500">Total Items</div>
+              </div>
+            </div>
+          </div>
+          <div className="card bg-gradient-to-br from-emerald-50 to-transparent">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 bg-emerald-100 rounded-xl flex items-center justify-center">
+                <TrendingUp className="w-5 h-5 text-emerald-600" />
+              </div>
+              <div>
+                <div className="text-2xl font-bold text-emerald-600">{overallStats.approved}</div>
+                <div className="text-xs text-gray-500">Approved</div>
+              </div>
+            </div>
+          </div>
+          <div className="card bg-gradient-to-br from-amber-50 to-transparent">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 bg-amber-100 rounded-xl flex items-center justify-center">
+                <Sparkles className="w-5 h-5 text-amber-600" />
+              </div>
+              <div>
+                <div className="text-2xl font-bold text-amber-600">{overallStats.pending}</div>
+                <div className="text-xs text-gray-500">Pending</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Search and Filter Bar */}
+      {projects && projects.length > 0 && (
+        <div className="flex flex-col md:flex-row gap-3 p-4 bg-white rounded-2xl shadow-card border border-gray-100">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              placeholder="Search projects... (Press / to focus)"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="input pl-10 w-full"
+            />
+          </div>
+          <div className="flex gap-2">
+            <select
+              value={filterStatus}
+              onChange={(e) => setFilterStatus(e.target.value)}
+              className="input min-w-[130px]"
+            >
+              <option value="all">All Status</option>
+              <option value="draft">Draft</option>
+              <option value="in_progress">In Progress</option>
+              <option value="review">Review</option>
+              <option value="completed">Completed</option>
+            </select>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              className="input min-w-[130px]"
+            >
+              <option value="created_at">Newest First</option>
+              <option value="name">Name A-Z</option>
+              <option value="progress">Progress</option>
+            </select>
+            {(searchQuery || filterStatus !== 'all') && (
+              <button
+                onClick={() => {
+                  setSearchQuery('');
+                  setFilterStatus('all');
+                }}
+                className="btn btn-secondary px-3"
+                title="Clear filters"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              onClick={() => setShowShortcuts(true)}
+              className="btn btn-secondary px-3"
+              title="Keyboard shortcuts (?)"
+            >
+              <Keyboard className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Keyboard Shortcuts Modal */}
+      {showShortcuts && (
+        <div className="modal-overlay" onClick={() => setShowShortcuts(false)}>
+          <div className="modal-content max-w-md p-0 overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div className="bg-gradient-to-r from-yes-navy to-yes-navy-light p-6">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 bg-white/10 rounded-xl flex items-center justify-center">
+                    <Keyboard className="w-6 h-6 text-white" />
+                  </div>
+                  <div>
+                    <h2 className="text-xl font-bold text-white">Keyboard Shortcuts</h2>
+                    <p className="text-gray-300 text-sm">Navigate faster with your keyboard</p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setShowShortcuts(false)}
+                  className="w-8 h-8 bg-white/10 hover:bg-white/20 rounded-lg flex items-center justify-center transition-colors"
+                >
+                  <X className="w-5 h-5 text-white" />
+                </button>
+              </div>
+            </div>
+            <div className="p-6 space-y-4">
+              <div className="space-y-3">
+                <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider">General</h3>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between py-2">
+                    <span className="text-gray-700">New Project</span>
+                    <kbd className="px-2 py-1 bg-gray-100 rounded text-xs font-mono">⌘ N</kbd>
+                  </div>
+                  <div className="flex items-center justify-between py-2">
+                    <span className="text-gray-700">Search</span>
+                    <div className="flex gap-1">
+                      <kbd className="px-2 py-1 bg-gray-100 rounded text-xs font-mono">⌘ K</kbd>
+                      <span className="text-gray-400">or</span>
+                      <kbd className="px-2 py-1 bg-gray-100 rounded text-xs font-mono">/</kbd>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between py-2">
+                    <span className="text-gray-700">Close Modal</span>
+                    <kbd className="px-2 py-1 bg-gray-100 rounded text-xs font-mono">Esc</kbd>
+                  </div>
+                  <div className="flex items-center justify-between py-2">
+                    <span className="text-gray-700">Show Shortcuts</span>
+                    <kbd className="px-2 py-1 bg-gray-100 rounded text-xs font-mono">?</kbd>
+                  </div>
+                </div>
+              </div>
+              <div className="space-y-3 pt-4 border-t">
+                <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider">Review Page</h3>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between py-2">
+                    <span className="text-gray-700">Select All</span>
+                    <kbd className="px-2 py-1 bg-gray-100 rounded text-xs font-mono">⌘ A</kbd>
+                  </div>
+                  <div className="flex items-center justify-between py-2">
+                    <span className="text-gray-700">Approve Selected</span>
+                    <kbd className="px-2 py-1 bg-gray-100 rounded text-xs font-mono">⌘ ⇧ A</kbd>
+                  </div>
+                  <div className="flex items-center justify-between py-2">
+                    <span className="text-gray-700">Reject Selected</span>
+                    <kbd className="px-2 py-1 bg-gray-100 rounded text-xs font-mono">⌘ ⇧ R</kbd>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Create Project Modal */}
       {isCreating && (
@@ -195,9 +443,9 @@ export default function Dashboard() {
       )}
 
       {/* Projects Grid */}
-      {projects && projects.length > 0 ? (
+      {filteredProjects.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {projects.map((project, index) => (
+          {filteredProjects.map((project, index) => (
             <div
               key={project.id}
               className="card-interactive group animate-fade-in-up"
@@ -224,7 +472,16 @@ export default function Dashboard() {
                     </span>
                   </div>
                 </div>
-                <ArrowRight className="w-5 h-5 text-gray-300 group-hover:text-primary-500 group-hover:translate-x-1 transition-all" />
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={(e) => handleDeleteProject(e, project.id)}
+                    className="w-8 h-8 rounded-lg flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-red-50 text-gray-400 hover:text-red-500 transition-all"
+                    title="Delete project"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                  <ArrowRight className="w-5 h-5 text-gray-300 group-hover:text-primary-500 group-hover:translate-x-1 transition-all" />
+                </div>
               </div>
 
               {/* Description */}
@@ -286,7 +543,26 @@ export default function Dashboard() {
             </div>
           ))}
         </div>
+      ) : projects && projects.length > 0 ? (
+        // No results from filter
+        <div className="empty-state">
+          <div className="w-24 h-24 mx-auto bg-gradient-to-br from-gray-100 to-gray-50 rounded-3xl flex items-center justify-center mb-6">
+            <Search className="w-12 h-12 text-gray-400" />
+          </div>
+          <h3 className="empty-state-title">No matching projects</h3>
+          <p className="empty-state-text">Try adjusting your search or filter criteria</p>
+          <button
+            onClick={() => {
+              setSearchQuery('');
+              setFilterStatus('all');
+            }}
+            className="btn btn-secondary"
+          >
+            Clear Filters
+          </button>
+        </div>
       ) : (
+        // No projects at all
         <div className="empty-state">
           <div className="w-24 h-24 mx-auto bg-gradient-to-br from-primary-100 to-primary-50 rounded-3xl flex items-center justify-center mb-6 animate-float">
             <FolderOpen className="w-12 h-12 text-primary-400" />
