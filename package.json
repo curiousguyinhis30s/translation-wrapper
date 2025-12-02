@@ -22,6 +22,7 @@
   "author": "Chin Wey Xuan",
   "license": "UNLICENSED",
   "devDependencies": {
-    "concurrently": "^8.2.2"
+    "concurrently": "^8.2.2",
+    "playwright": "^1.57.0"
   }
 }

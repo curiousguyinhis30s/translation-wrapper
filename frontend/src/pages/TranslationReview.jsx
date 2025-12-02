@@ -17,7 +17,7 @@ export default function TranslationReview() {
     queryKey: ['project', projectId],
     queryFn: async () => {
       const response = await projectAPI.getById(projectId);
-      return response.data.data;
+      return response.data;
     }
   });
 
@@ -26,7 +26,7 @@ export default function TranslationReview() {
     queryFn: async () => {
       const params = filterStatus !== 'all' ? { status: filterStatus } : {};
       const response = await translationAPI.getByProject(projectId, params);
-      return response.data.data;
+      return response.data;
     }
   });
 
@@ -39,7 +39,7 @@ export default function TranslationReview() {
       setEditedContent({});
     },
     onError: (error) => {
-      toast.error(error.response?.data?.error || 'Update failed');
+      toast.error(error.message || 'Update failed');
     }
   });
 
@@ -51,7 +51,7 @@ export default function TranslationReview() {
       toast.success('Translation approved');
     },
     onError: (error) => {
-      toast.error(error.response?.data?.error || 'Approval failed');
+      toast.error(error.message || 'Approval failed');
     }
   });
 
@@ -62,32 +62,20 @@ export default function TranslationReview() {
       toast.success('Translation rejected');
     },
     onError: (error) => {
-      toast.error(error.response?.data?.error || 'Rejection failed');
+      toast.error(error.message || 'Rejection failed');
     }
   });
 
   const handleEdit = (item) => {
-    setEditingId(item._id);
+    setEditingId(item.id);
     setEditedContent({
-      bm: item.content.bm,
-      zh: item.content.zh
+      bm: item.content_bm,
+      zh: item.content_zh
     });
   };
 
   const handleSave = (id) => {
     updateMutation.mutate({ id, content: editedContent });
-  };
-
-  const highlightGlossary = (text, terms) => {
-    if (!terms || terms.length === 0) return text;
-
-    let highlighted = text;
-    terms.forEach(term => {
-      const regex = new RegExp(`(${term})`, 'gi');
-      highlighted = highlighted.replace(regex, '<mark>$1</mark>');
-    });
-
-    return highlighted;
   };
 
   if (!project) {
@@ -137,13 +125,13 @@ export default function TranslationReview() {
       <div className="space-y-4">
         {translations && translations.length > 0 ? (
           translations.map((item) => (
-            <div key={item._id} className="card">
+            <div key={item.id} className="card">
               {/* Item Header */}
               <div className="flex items-center justify-between mb-4 pb-4 border-b">
                 <div className="flex items-center space-x-3">
                   <span className="text-xs px-2 py-1 bg-gray-100 rounded">{item.page}</span>
                   <span className="text-xs text-gray-500">→ {item.section}</span>
-                  <span className="text-xs text-gray-400">({item.elementType})</span>
+                  <span className="text-xs text-gray-400">({item.element_type})</span>
                 </div>
                 <span className={`text-xs px-3 py-1 rounded-full font-medium ${
                   item.status === 'approved' ? 'bg-green-100 text-green-800' :
@@ -160,19 +148,14 @@ export default function TranslationReview() {
                 <div>
                   <div className="text-sm font-semibold text-gray-600 mb-2">English (Source)</div>
                   <div className="p-4 bg-gray-50 rounded-lg border border-gray-200">
-                    <p className="text-gray-900">{item.content.en}</p>
+                    <p className="text-gray-900">{item.content_en}</p>
                   </div>
-                  {item.glossaryTerms && item.glossaryTerms.length > 0 && (
-                    <div className="mt-2 text-xs text-gray-500">
-                      <span className="font-medium">Glossary:</span> {item.glossaryTerms.join(', ')}
-                    </div>
-                  )}
                 </div>
 
                 {/* Malay Translation */}
                 <div>
                   <div className="text-sm font-semibold text-gray-600 mb-2">Bahasa Malaysia</div>
-                  {editingId === item._id ? (
+                  {editingId === item.id ? (
                     <textarea
                       className="input w-full"
                       rows={4}
@@ -181,18 +164,7 @@ export default function TranslationReview() {
                     />
                   ) : (
                     <div className="p-4 bg-blue-50 rounded-lg border border-blue-200">
-                      <p
-                        className="text-gray-900"
-                        dangerouslySetInnerHTML={{
-                          __html: highlightGlossary(item.content.bm, item.glossaryTerms)
-                        }}
-                      />
-                    </div>
-                  )}
-                  {item.warnings?.bm && (
-                    <div className="mt-2 flex items-start space-x-2 text-xs text-amber-600">
-                      <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                      <span>{item.warnings.bm}</span>
+                      <p className="text-gray-900">{item.content_bm || '-'}</p>
                     </div>
                   )}
                 </div>
@@ -200,7 +172,7 @@ export default function TranslationReview() {
                 {/* Chinese Translation */}
                 <div>
                   <div className="text-sm font-semibold text-gray-600 mb-2">中文 (Chinese)</div>
-                  {editingId === item._id ? (
+                  {editingId === item.id ? (
                     <textarea
                       className="input w-full"
                       rows={4}
@@ -209,18 +181,7 @@ export default function TranslationReview() {
                     />
                   ) : (
                     <div className="p-4 bg-blue-50 rounded-lg border border-blue-200">
-                      <p
-                        className="text-gray-900"
-                        dangerouslySetInnerHTML={{
-                          __html: highlightGlossary(item.content.zh, item.glossaryTerms)
-                        }}
-                      />
-                    </div>
-                  )}
-                  {item.warnings?.zh && (
-                    <div className="mt-2 flex items-start space-x-2 text-xs text-amber-600">
-                      <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                      <span>{item.warnings.zh}</span>
+                      <p className="text-gray-900">{item.content_zh || '-'}</p>
                     </div>
                   )}
                 </div>
@@ -229,8 +190,8 @@ export default function TranslationReview() {
               {/* Actions */}
               <div className="flex items-center justify-between pt-4 border-t">
                 <div className="text-xs text-gray-500">
-                  {item.sourceType === 'ocr' && (
-                    <span className="mr-4">OCR Confidence: {item.ocrConfidence}%</span>
+                  {item.source_type === 'ocr' && (
+                    <span className="mr-4">OCR Confidence: {item.ocr_confidence}%</span>
                   )}
                   {item.reviewer && (
                     <span>Reviewed by: {item.reviewer}</span>
@@ -238,7 +199,7 @@ export default function TranslationReview() {
                 </div>
 
                 <div className="flex space-x-2">
-                  {editingId === item._id ? (
+                  {editingId === item.id ? (
                     <>
                       <button
                         onClick={() => {
@@ -250,7 +211,7 @@ export default function TranslationReview() {
                         Cancel
                       </button>
                       <button
-                        onClick={() => handleSave(item._id)}
+                        onClick={() => handleSave(item.id)}
                         className="btn btn-primary"
                         disabled={updateMutation.isPending}
                       >
@@ -268,7 +229,7 @@ export default function TranslationReview() {
                       </button>
                       {item.status !== 'rejected' && (
                         <button
-                          onClick={() => rejectMutation.mutate(item._id)}
+                          onClick={() => rejectMutation.mutate(item.id)}
                           className="btn btn-danger flex items-center space-x-2"
                           disabled={rejectMutation.isPending}
                         >
@@ -278,7 +239,7 @@ export default function TranslationReview() {
                       )}
                       {item.status !== 'approved' && (
                         <button
-                          onClick={() => approveMutation.mutate(item._id)}
+                          onClick={() => approveMutation.mutate(item.id)}
                           className="btn btn-success flex items-center space-x-2"
                           disabled={approveMutation.isPending}
                         >

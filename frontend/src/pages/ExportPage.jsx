@@ -18,7 +18,7 @@ export default function ExportPage() {
     queryKey: ['project', projectId],
     queryFn: async () => {
       const response = await projectAPI.getById(projectId);
-      return response.data.data;
+      return response.data;
     }
   });
 
@@ -26,34 +26,34 @@ export default function ExportPage() {
     queryKey: ['stats', projectId],
     queryFn: async () => {
       const response = await projectAPI.getStats(projectId);
-      return response.data.data;
+      return response.data;
     }
   });
 
   const exportExcelMutation = useMutation({
     mutationFn: () => exportAPI.exportExcel(projectId),
     onSuccess: (response) => {
-      setExportResult(response.data.data);
+      setExportResult(response.data);
       toast.success('Excel file generated!');
     },
     onError: (error) => {
-      toast.error(error.response?.data?.error || 'Export failed');
+      toast.error(error.message || 'Export failed');
     }
   });
 
   const exportPackageMutation = useMutation({
     mutationFn: (options) => exportAPI.exportPackage(projectId, options),
     onSuccess: (response) => {
-      setExportResult(response.data.data);
+      setExportResult(response.data);
       toast.success('Export package generated!');
     },
     onError: (error) => {
-      toast.error(error.response?.data?.error || 'Export failed');
+      toast.error(error.message || 'Export failed');
     }
   });
 
   const handleExportExcel = () => {
-    if (stats?.approvedItems === 0) {
+    if (stats?.approved_items === 0) {
       toast.error('No approved translations to export');
       return;
     }
@@ -61,7 +61,7 @@ export default function ExportPage() {
   };
 
   const handleExportPackage = () => {
-    if (stats?.approvedItems === 0) {
+    if (stats?.approved_items === 0) {
       toast.error('No approved translations to export');
       return;
     }
@@ -82,7 +82,7 @@ export default function ExportPage() {
     </div>;
   }
 
-  const canExport = stats && stats.approvedItems > 0;
+  const canExport = stats && stats.approved_items > 0;
 
   return (
     <div className="space-y-6">
@@ -113,7 +113,7 @@ export default function ExportPage() {
             </h3>
             <p className={`text-sm mt-1 ${canExport ? 'text-green-700' : 'text-yellow-700'}`}>
               {canExport
-                ? `You have ${stats.approvedItems} approved translation(s) ready for export.`
+                ? `You have ${stats.approved_items} approved translation(s) ready for export.`
                 : 'You need to approve at least one translation before exporting.'
               }
             </p>
@@ -133,15 +133,15 @@ export default function ExportPage() {
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div className="card">
           <div className="text-sm text-gray-500">Total Items</div>
-          <div className="text-3xl font-bold text-gray-900">{stats?.totalItems || 0}</div>
+          <div className="text-3xl font-bold text-gray-900">{stats?.total_items || 0}</div>
         </div>
         <div className="card">
           <div className="text-sm text-gray-500">Approved for Export</div>
-          <div className="text-3xl font-bold text-green-600">{stats?.approvedItems || 0}</div>
+          <div className="text-3xl font-bold text-green-600">{stats?.approved_items || 0}</div>
         </div>
         <div className="card">
           <div className="text-sm text-gray-500">Pending Review</div>
-          <div className="text-3xl font-bold text-yellow-600">{stats?.pendingItems || 0}</div>
+          <div className="text-3xl font-bold text-yellow-600">{stats?.pending_items || 0}</div>
         </div>
         <div className="card">
           <div className="text-sm text-gray-500">Export Format</div>
@@ -251,7 +251,7 @@ export default function ExportPage() {
                   <div>
                     <div className="font-medium text-gray-900">{exportResult.excel.filename}</div>
                     <div className="text-sm text-gray-500">
-                      {formatFileSize(exportResult.excel.size)} • {exportResult.excel.itemCount || stats?.approvedItems} items
+                      {formatFileSize(exportResult.excel.size)} • {exportResult.excel.itemCount || stats?.approved_items} items
                     </div>
                   </div>
                 </div>

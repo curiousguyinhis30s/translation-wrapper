@@ -44,3 +44,17 @@ coverage/
 # Temporary files
 tmp/
 temp/
+
+# Supabase
+.supabase/
+
+# Vercel
+.vercel
+
+# Frontend specific
+frontend/.env
+frontend/dist/
+
+# Backend specific (deprecated)
+backend/.env
+backend/node_modules/
