@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Check, X, Edit2, AlertCircle, ArrowLeft } from 'lucide-react';
+import { Check, X, Edit2, AlertCircle, ArrowLeft, CheckCircle2, XCircle, Square, CheckSquare } from 'lucide-react';
 import { translationAPI, projectAPI } from '../services/api';
+import { useProjectRealtime } from '../hooks/useRealtime';
 import toast from 'react-hot-toast';
 
 export default function TranslationReview() {
@@ -12,6 +13,10 @@ export default function TranslationReview() {
   const [filterStatus, setFilterStatus] = useState('all');
   const [editingId, setEditingId] = useState(null);
   const [editedContent, setEditedContent] = useState({});
+  const [selectedIds, setSelectedIds] = useState(new Set());
+
+  // Enable real-time updates
+  useProjectRealtime(projectId);
 
   const { data: project } = useQuery({
     queryKey: ['project', projectId],
@@ -66,6 +71,66 @@ export default function TranslationReview() {
     }
   });
 
+  // Bulk operations
+  const bulkApproveMutation = useMutation({
+    mutationFn: (ids) => translationAPI.bulkApprove(ids, 'Marketing Team'),
+    onSuccess: (_, ids) => {
+      queryClient.invalidateQueries(['translations', projectId]);
+      queryClient.invalidateQueries(['stats', projectId]);
+      toast.success(`${ids.length} translations approved`);
+      setSelectedIds(new Set());
+    },
+    onError: (error) => {
+      toast.error(error.message || 'Bulk approval failed');
+    }
+  });
+
+  const bulkRejectMutation = useMutation({
+    mutationFn: (ids) => translationAPI.bulkReject(ids, 'Needs revision'),
+    onSuccess: (_, ids) => {
+      queryClient.invalidateQueries(['translations', projectId]);
+      toast.success(`${ids.length} translations rejected`);
+      setSelectedIds(new Set());
+    },
+    onError: (error) => {
+      toast.error(error.message || 'Bulk rejection failed');
+    }
+  });
+
+  const toggleSelection = (id) => {
+    const newSelected = new Set(selectedIds);
+    if (newSelected.has(id)) {
+      newSelected.delete(id);
+    } else {
+      newSelected.add(id);
+    }
+    setSelectedIds(newSelected);
+  };
+
+  const toggleSelectAll = () => {
+    if (translations && selectedIds.size === translations.length) {
+      setSelectedIds(new Set());
+    } else if (translations) {
+      setSelectedIds(new Set(translations.map(t => t.id)));
+    }
+  };
+
+  const handleBulkApprove = () => {
+    if (selectedIds.size === 0) {
+      toast.error('Select items first');
+      return;
+    }
+    bulkApproveMutation.mutate(Array.from(selectedIds));
+  };
+
+  const handleBulkReject = () => {
+    if (selectedIds.size === 0) {
+      toast.error('Select items first');
+      return;
+    }
+    bulkRejectMutation.mutate(Array.from(selectedIds));
+  };
+
   const handleEdit = (item) => {
     setEditingId(item.id);
     setEditedContent({
@@ -101,22 +166,59 @@ export default function TranslationReview() {
 
       {/* Filters */}
       <div className="card">
-        <div className="flex items-center space-x-4">
-          <span className="text-sm font-medium text-gray-700">Filter:</span>
-          <div className="flex space-x-2">
-            {['all', 'pending', 'approved', 'rejected'].map((status) => (
-              <button
-                key={status}
-                onClick={() => setFilterStatus(status)}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                  filterStatus === status
-                    ? 'bg-primary-600 text-white'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
-              >
-                {status.charAt(0).toUpperCase() + status.slice(1)}
-              </button>
-            ))}
+        <div className="flex items-center justify-between flex-wrap gap-4">
+          <div className="flex items-center space-x-4">
+            <span className="text-sm font-medium text-gray-700">Filter:</span>
+            <div className="flex space-x-2">
+              {['all', 'pending', 'approved', 'rejected'].map((status) => (
+                <button
+                  key={status}
+                  onClick={() => setFilterStatus(status)}
+                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                    filterStatus === status
+                      ? 'bg-primary-600 text-white'
+                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  }`}
+                >
+                  {status.charAt(0).toUpperCase() + status.slice(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Bulk Actions */}
+          <div className="flex items-center space-x-3">
+            <button
+              onClick={toggleSelectAll}
+              className="btn btn-secondary text-sm flex items-center gap-2"
+            >
+              {translations && selectedIds.size === translations.length ? (
+                <CheckSquare className="w-4 h-4" />
+              ) : (
+                <Square className="w-4 h-4" />
+              )}
+              {selectedIds.size > 0 ? `${selectedIds.size} selected` : 'Select All'}
+            </button>
+            {selectedIds.size > 0 && (
+              <>
+                <button
+                  onClick={handleBulkApprove}
+                  className="btn btn-success text-sm flex items-center gap-2"
+                  disabled={bulkApproveMutation.isPending}
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  Approve All
+                </button>
+                <button
+                  onClick={handleBulkReject}
+                  className="btn btn-danger text-sm flex items-center gap-2"
+                  disabled={bulkRejectMutation.isPending}
+                >
+                  <XCircle className="w-4 h-4" />
+                  Reject All
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -125,10 +227,22 @@ export default function TranslationReview() {
       <div className="space-y-4">
         {translations && translations.length > 0 ? (
           translations.map((item) => (
-            <div key={item.id} className="card">
+            <div key={item.id} className={`card ${selectedIds.has(item.id) ? 'ring-2 ring-primary-500 bg-primary-50/30' : ''}`}>
               {/* Item Header */}
               <div className="flex items-center justify-between mb-4 pb-4 border-b">
                 <div className="flex items-center space-x-3">
+                  <button
+                    onClick={() => toggleSelection(item.id)}
+                    className={`w-5 h-5 rounded border-2 flex items-center justify-center transition-all ${
+                      selectedIds.has(item.id)
+                        ? 'bg-primary-500 border-primary-500 text-white'
+                        : 'border-gray-300 hover:border-primary-400'
+                    }`}
+                  >
+                    {selectedIds.has(item.id) && (
+                      <Check className="w-3 h-3" />
+                    )}
+                  </button>
                   <span className="text-xs px-2 py-1 bg-gray-100 rounded">{item.page}</span>
                   <span className="text-xs text-gray-500">→ {item.section}</span>
                   <span className="text-xs text-gray-400">({item.element_type})</span>

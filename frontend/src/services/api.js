@@ -1,19 +1,78 @@
 import { supabase } from '../lib/supabase'
 
+// Retry configuration
+const RETRY_CONFIG = {
+  maxRetries: 3,
+  baseDelay: 1000,
+  maxDelay: 5000
+}
+
 // Helper to format response like axios for compatibility
 const formatResponse = (data, error) => {
   if (error) throw error
   return { data }
 }
 
+// Retry wrapper with exponential backoff
+const withRetry = async (fn, retries = RETRY_CONFIG.maxRetries) => {
+  let lastError;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error;
+      if (attempt < retries) {
+        const delay = Math.min(
+          RETRY_CONFIG.baseDelay * Math.pow(2, attempt),
+          RETRY_CONFIG.maxDelay
+        );
+        console.log(`[API] Retry attempt ${attempt + 1} after ${delay}ms`);
+        await new Promise(resolve => setTimeout(resolve, delay));
+      }
+    }
+  }
+  throw lastError;
+}
+
+// Error enhancement for better user feedback
+const enhanceError = (error, context) => {
+  const enhanced = new Error(error.message || 'An error occurred');
+  enhanced.code = error.code;
+  enhanced.context = context;
+  enhanced.details = error.details || error.hint;
+  return enhanced;
+}
+
 // Projects API
 export const projectAPI = {
   getAll: async () => {
-    const { data, error } = await supabase
+    const { data: projects, error } = await supabase
       .from('projects')
       .select('*')
       .order('created_at', { ascending: false })
-    return formatResponse(data, error)
+
+    if (error) throw error
+
+    // Fetch stats for all projects in parallel
+    const projectsWithStats = await Promise.all(
+      projects.map(async (project) => {
+        const { data: translations } = await supabase
+          .from('translations')
+          .select('status')
+          .eq('project_id', project.id)
+
+        const stats = translations ? {
+          total_items: translations.length,
+          approved_items: translations.filter(t => t.status === 'approved').length,
+          pending_items: translations.filter(t => t.status === 'pending').length,
+          rejected_items: translations.filter(t => t.status === 'rejected').length
+        } : { total_items: 0, approved_items: 0, pending_items: 0, rejected_items: 0 }
+
+        return { ...project, ...stats }
+      })
+    )
+
+    return { data: projectsWithStats }
   },
 
   getById: async (id) => {
@@ -74,10 +133,10 @@ export const projectAPI = {
     if (error) throw error
 
     const stats = {
-      totalItems: translations.length,
-      approvedItems: translations.filter(t => t.status === 'approved').length,
-      pendingItems: translations.filter(t => t.status === 'pending').length,
-      rejectedItems: translations.filter(t => t.status === 'rejected').length
+      total_items: translations.length,
+      approved_items: translations.filter(t => t.status === 'approved').length,
+      pending_items: translations.filter(t => t.status === 'pending').length,
+      rejected_items: translations.filter(t => t.status === 'rejected').length
     }
     return { data: stats }
   }
@@ -260,6 +319,65 @@ export const translationAPI = {
       .select()
       .single()
     return formatResponse(data, error)
+  },
+
+  // Bulk operations
+  bulkApprove: async (ids, reviewer) => {
+    const { data, error } = await supabase
+      .from('translations')
+      .update({
+        status: 'approved',
+        reviewer: reviewer || 'User',
+        reviewed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      })
+      .in('id', ids)
+      .select()
+    return formatResponse(data, error)
+  },
+
+  bulkReject: async (ids, notes) => {
+    const { data, error } = await supabase
+      .from('translations')
+      .update({
+        status: 'rejected',
+        notes: notes || '',
+        reviewed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      })
+      .in('id', ids)
+      .select()
+    return formatResponse(data, error)
+  },
+
+  bulkDelete: async (ids) => {
+    const { error } = await supabase
+      .from('translations')
+      .delete()
+      .in('id', ids)
+    if (error) throw error
+    return { data: { success: true, count: ids.length } }
+  },
+
+  // Get translation statistics by page
+  getStatsByPage: async (projectId) => {
+    const { data, error } = await supabase
+      .from('translations')
+      .select('page, status')
+      .eq('project_id', projectId)
+
+    if (error) throw error
+
+    const pageStats = data.reduce((acc, t) => {
+      if (!acc[t.page]) {
+        acc[t.page] = { total: 0, approved: 0, pending: 0, rejected: 0 }
+      }
+      acc[t.page].total++
+      acc[t.page][t.status]++
+      return acc
+    }, {})
+
+    return { data: pageStats }
   }
 }
 
